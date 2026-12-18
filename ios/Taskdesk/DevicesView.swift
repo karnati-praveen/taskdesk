@@ -20,6 +20,10 @@ struct DevicesView: View {
     @State private var fullMap = false
     @State private var addingServer = false
     @State private var joinKind: String?
+    /// Add computer › Scan code from the computer (AddComputerScanView).
+    @State private var scanningComputer = false
+    /// Goes up when an invite went to a scanned computer (NetworkSections shows the note).
+    @State private var computerSent = 0
     @State private var removingServer: String?
     /// Where new tasks run: the paired computer (GET /api/mac) and the person's placement switches (useMac, macTasks).
     @State private var mac: MacPage?
@@ -69,7 +73,7 @@ struct DevicesView: View {
                 NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind, onJoin: {
                     // The Add menu is at the top, the code at the end: go to it, or the tap looks like it did nothing.
                     DispatchQueue.main.async { withAnimation { proxy.scrollTo(NetworkSections.joinAnchor, anchor: .top) } }
-                })
+                }, sent: computerSent)
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
@@ -88,6 +92,21 @@ struct DevicesView: View {
             Text(tr("New chats no longer run there. Add it again any time."))
         }
         .sheet(isPresented: $addingPlace) { addPlaceSheet }
+        .sheet(isPresented: $scanningComputer) {
+            AddComputerScanView(onClose: { scanningComputer = false }, onSent: {
+                scanningComputer = false
+                computerSent += 1
+                // The computer shows up once it confirmed and joined: load the page again a little later too.
+                Task {
+                    try? await Task.sleep(for: .seconds(8))
+                    await load()
+                }
+            }, onPaste: {
+                scanningComputer = false
+                joinKind = "desktop"
+            })
+            .environmentObject(store)
+        }
         .sheet(isPresented: $addingServer) {
             NavigationStack { PairView(onClose: { addingServer = false }) }.environmentObject(store)
         }
@@ -132,7 +151,9 @@ struct DevicesView: View {
         Menu {
             if mesh?.on == true {
                 Button(tr("Add phone"), systemImage: "iphone") { joinKind = "phone" }
-                Button(tr("Add computer"), systemImage: "laptopcomputer") { joinKind = "desktop" }
+                // The scanner first (the desktop app's "Connect from my phone" QR code); its "Get a code to paste
+                // instead" makes the desktop paste code below.
+                Button(tr("Add computer"), systemImage: "laptopcomputer") { scanningComputer = true }
             }
             Button(tr("Add server"), systemImage: "server.rack") { addingServer = true }
             if admin {

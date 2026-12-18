@@ -18,6 +18,9 @@ struct NetworkSections: View {
     @Binding var requestedJoin: String?
     /// A code was made (or failed): the page scrolls to it.
     var onJoin: () -> Void = {}
+    /// Goes up each time an invite went to a computer whose code was scanned (AddComputerScanView): the note below
+    /// says to confirm there, and the list reloads until the computer is in.
+    var sent = 0
     static let joinAnchor = "network-join"
     @State private var advanced = false
     /// The Dreamshift network (GET /api/mesh): on or off, and the devices (a new one ends the code below).
@@ -28,6 +31,8 @@ struct NetworkSections: View {
     @State private var error: String?
     @State private var busy = false
     @State private var copied = false
+    /// An invite went to a scanned computer: "Confirm on the computer" shows until it is in (or Done).
+    @State private var sentNote = false
     /// Shared links (GET /api/mesh/shares): local ports of the server shared on its network; nil: not loaded.
     @State private var shares: [MeshShareItem]?
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
@@ -46,15 +51,23 @@ struct NetworkSections: View {
         } else {
             // The code (or why there is none) is its own section with an anchor: the Add menu sits at the top of the
             // page, so DevicesView scrolls here once it is made (`onJoin`), or the tap looks like it did nothing.
-            if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id(join == nil ? NetworkSections.joinAnchor : "network-error") }
+            if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id(join == nil && !sentNote ? NetworkSections.joinAnchor : "network-error") }
             if let join { joinSection(join).id(NetworkSections.joinAnchor) }
+            if sentNote, join == nil {
+                Section {
+                    Label(tr("Sent. Confirm on the computer to finish."), systemImage: "checkmark.circle")
+                        .foregroundStyle(Palette.live)
+                    Button(tr("Done"), role: .cancel) { sentNote = false }
+                } header: { Text(tr("Add computer")) }
+                .id(NetworkSections.joinAnchor)
+            }
             Section {
                 DisclosureGroup(tr("Advanced"), isExpanded: $advanced) {
                     sharesRows
                 }
             }
             .task(id: store.pairing?.id) {
-                mesh = nil; shares = nil; join = nil; error = nil
+                mesh = nil; shares = nil; join = nil; error = nil; sentNote = false
                 await load()
             }
             .onChange(of: reload) { _, _ in Task { await load() } }
@@ -63,8 +76,16 @@ struct NetworkSections: View {
                 requestedJoin = nil
                 Task { await add(kind) }
             }
-            .onReceive(timer) { _ in if join != nil { Task { await loadMesh() } } }
-            .onChange(of: mesh?.devices.count ?? 0) { _, n in if join != nil, n > devicesAtJoin { join = nil; copied = false } }
+            .onChange(of: sent) { _, _ in
+                // The scanned computer got its invite: the pasted code is not needed, the list reloads (the timer)
+                // until the computer joins.
+                join = nil; copied = false; error = nil
+                sentNote = true
+                devicesAtJoin = mesh?.devices.count ?? 0
+                onJoin()
+            }
+            .onReceive(timer) { _ in if join != nil || sentNote { Task { await loadMesh() } } }
+            .onChange(of: mesh?.devices.count ?? 0) { _, n in if join != nil || sentNote, n > devicesAtJoin { join = nil; copied = false; sentNote = false } }
         }
     }
 
@@ -169,6 +190,7 @@ struct NetworkSections: View {
             let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             join = (kind, r.code, f.date(from: r.expires) ?? ISO8601DateFormatter().date(from: r.expires))
             copied = false
+            sentNote = false
             devicesAtJoin = mesh?.devices.count ?? 0
             error = nil
         } catch { self.error = error.localizedDescription }
