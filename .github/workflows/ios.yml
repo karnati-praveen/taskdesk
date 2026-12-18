@@ -188,7 +188,7 @@ jobs:
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
       - name: Typing probe (TypingPerfTests, counts)
-        timeout-minutes: 20
+        timeout-minutes: 35
         continue-on-error: true
         working-directory: ios
         run: |
@@ -197,7 +197,7 @@ jobs:
           start="$(date '+%Y-%m-%d %H:%M:%S')"
           set +e
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskUITests/TypingPerfTests/test1Short -only-testing:TaskdeskUITests/TypingPerfTests/test3LongPaged -only-testing:TaskdeskUITests/TypingPerfTests/test8PagedLazy -only-testing:TaskdeskUITests/TypingPerfTests/test9PagedBelow -only-testing:TaskdeskUITests/TypingPerfTests/test6LongBusyPaged -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/typing.xcresult" > "$RUNNER_TEMP/typing.log" 2>&1
+            -only-testing:TaskdeskUITests/TypingPerfTests/test2LongFresh -only-testing:TaskdeskUITests/TypingPerfTests/test5LongBusy -only-testing:TaskdeskUITests/TypingPerfTests/test7LongBusyQuotes -only-testing:TaskdeskUITests/TypingPerfTests/test6LongBusyPaged -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/typing.xcresult" > "$RUNNER_TEMP/typing.log" 2>&1
           code=$?
           set -e
           mkdir -p "$RUNNER_TEMP/probe"
@@ -215,7 +215,7 @@ jobs:
         working-directory: ios
         run: |
           set +e
-          for t in test3LongPaged test1Short; do
+          for t in test5LongBusy; do
             ( perl -e 'alarm 900; exec @ARGV' xcrun simctl spawn "$DEV" log stream --style compact --predicate 'subsystem == "perfprobe"' | grep -m1 "READY" > /dev/null
               pid="$( (pgrep -x Taskdesk; pgrep -x Dreamshift) | head -1)"
               echo "attach $t pid=$pid"

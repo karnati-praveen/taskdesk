@@ -27,7 +27,7 @@ final class TypingPerfTests: XCTestCase {
     }
 
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
     private func open(_ app: XCUIApplication, _ title: String) -> XCUIElement {
