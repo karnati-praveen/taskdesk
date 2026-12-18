@@ -98,8 +98,7 @@ jobs:
       contents: read
       actions: read
     runs-on: ${{ needs.pick.outputs.mac == 'td-mac' && 'td-mac' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
-    # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
-    timeout-minutes: 50
+    timeout-minutes: 130
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -188,19 +187,26 @@ jobs:
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
       - name: Typing probe (TypingPerfTests, counts)
-        timeout-minutes: 35
+        timeout-minutes: 45
         continue-on-error: true
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           echo "DEV=$DEV" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/probe"
+          case "${{ inputs.shots }}" in
+            ab*) TESTS="test3LongPaged test8PagedLazy test9PagedBelow"; PROF="test3LongPaged" ;;
+            busy*) TESTS="test2LongFresh test5LongBusy test7LongBusyQuotes"; PROF="test5LongBusy" ;;
+            *) TESTS="test1Short test3LongPaged"; PROF="test3LongPaged" ;;
+          esac
+          echo "PROF=$PROF" >> "$GITHUB_ENV"
+          only=""; for t in $TESTS; do only="$only -only-testing:TaskdeskUITests/TypingPerfTests/$t"; done
           start="$(date '+%Y-%m-%d %H:%M:%S')"
           set +e
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskUITests/TypingPerfTests/test2LongFresh -only-testing:TaskdeskUITests/TypingPerfTests/test5LongBusy -only-testing:TaskdeskUITests/TypingPerfTests/test7LongBusyQuotes -only-testing:TaskdeskUITests/TypingPerfTests/test6LongBusyPaged -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/typing.xcresult" > "$RUNNER_TEMP/typing.log" 2>&1
-          code=$?
+            $only -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/typing.xcresult" 2>&1 | tee "$RUNNER_TEMP/typing.log" | grep --line-buffered -E "TYPING |error:|' (passed|failed) " | tee "$RUNNER_TEMP/probe/typing-live.txt"
+          code=${PIPESTATUS[0]}
           set -e
-          mkdir -p "$RUNNER_TEMP/probe"
           grep -E "TYPING |error:|' (passed|failed) " "$RUNNER_TEMP/typing.log" | tee "$RUNNER_TEMP/probe/typing.txt"
           xcrun simctl spawn "$DEV" log show --start "$start" --style compact \
             --predicate 'subsystem == "perfprobe" OR (subsystem == "com.apple.SwiftUI" AND category == "Changed Body Properties")' > "$RUNNER_TEMP/probe/unified.log" || true
@@ -215,7 +221,7 @@ jobs:
         working-directory: ios
         run: |
           set +e
-          for t in test5LongBusy; do
+          for t in $PROF; do
             ( perl -e 'alarm 900; exec @ARGV' xcrun simctl spawn "$DEV" log stream --style compact --predicate 'subsystem == "perfprobe"' | grep -m1 "READY" > /dev/null
               pid="$( (pgrep -x Taskdesk; pgrep -x Dreamshift) | head -1)"
               echo "attach $t pid=$pid"
