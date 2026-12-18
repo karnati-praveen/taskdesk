@@ -31,6 +31,12 @@ final class TypingPerfTests: XCTestCase {
     }
 
     private func open(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        if app.launchArguments.contains("-demoOpen") {
+            let box = app.textFields["composer-input"]
+            XCTAssertTrue(box.waitForExistence(timeout: 40), "reply box")
+            sleep(2)
+            return box
+        }
         let r = row(app, title)
         if !r.waitForExistence(timeout: 30) {
             // The short task is further down the long list.
@@ -97,13 +103,13 @@ final class TypingPerfTests: XCTestCase {
 
     func test5LongBusy() {
         // The agent works the whole time: a tool row every 1.5 s, the list changes, its text streams 10 times a second.
-        let app = launch(["-demoBusy", "300"])
+        let app = launch(["-demoBusy", "300", "-demoOpen", "t9"])
         let box = open(app, longTitle)
         type(app, box, "long-busy", times: 4)
     }
 
     func test6LongBusyPaged() {
-        let app = launch(["-demoBusy", "300"])
+        let app = launch(["-demoBusy", "300", "-demoOpen", "t9"])
         let box = open(app, longTitle)
         loadAllPages(app)
         type(app, box, "long-busy-paged", times: 4)
@@ -111,7 +117,7 @@ final class TypingPerfTests: XCTestCase {
 
     func test7LongBusyQuotes() {
         // As test5, in a chat where the agent quotes the person's messages (`[Replying to …]` with a `> ` line).
-        let app = launch(["-demoBusy", "300", "-demoQuotes", "1"])
+        let app = launch(["-demoBusy", "300", "-demoQuotes", "1", "-demoOpen", "t9"])
         let box = open(app, longTitle)
         type(app, box, "long-busy-quotes", times: 4)
     }
